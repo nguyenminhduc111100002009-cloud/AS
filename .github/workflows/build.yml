@@ -19,41 +19,39 @@ jobs:
         with:
           gradle-version: 8.7
 
-      - name: Giải nén dự án
+      - name: Giải nén dự án (lấy zip có số phiên bản cao nhất)
         run: |
-          Z=$(find . -maxdepth 2 -name 'ChongNhinTrom*.zip' | head -1)
+          Z=$(find . -maxdepth 2 -name 'ChongNhinTrom*.zip' | sort -V | tail -1)
           if [ -z "$Z" ]; then
             echo "Không thấy file zip. Cấu trúc repo:"
             ls -R | head -60
             exit 1
           fi
+          echo "Dùng: $Z"
+          rm -rf proj
           mkdir -p proj
           unzip -oq "$Z" -d proj
+          # Phòng trường hợp zip có thêm một thư mục bọc bên ngoài
+          P=$(dirname "$(find proj -maxdepth 2 -name settings.gradle | head -1)")
+          if [ "$P" != "proj" ]; then
+            mv "$P"/* proj/ 2>/dev/null || true
+          fi
           ls proj
 
       - name: Tải model
         working-directory: proj
         run: |
-          D=app/src/main/assets
-          mkdir -p "$D"
-          get() {
-            curl -fL --retry 3 -o "$D/$1" "$2"
-            size=$(wc -c < "$D/$1")
-            if [ "$size" -lt "$3" ]; then
-              echo "LỖI: $1 chỉ $size byte, file không hợp lệ"
-              exit 1
-            fi
-          }
-          get yunet.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx 100000
-          get sface.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx 20000000
-          get hand_landmarker.task https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task 1000000
-          ls -l "$D"
+          chmod +x fetch_models.sh
+          ./fetch_models.sh
 
-      - name: Build
+      - name: Build APK
         working-directory: proj
-        run: gradle assembleDebug --stacktrace
+        run: gradle assembleDebug --no-daemon --stacktrace
 
-      - uses: actions/upload-artifact@v4
+      - name: Tải APK lên
+        uses: actions/upload-artifact@v4
         with:
-          name: ChongNhinTrom-debug
-          path: proj/app/build/outputs/apk/debug/app-debug.apk
+          name: ChongNhinTrom-apk
+          path: proj/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          
